@@ -1,0 +1,48 @@
+title: The Voicemail
+hook: I got a voicemail from my own phone number.
+me: a man in his late twenties with short dark hair and stubble, wearing a grey hoodie
+style: cinematic horror film still, cold blue night light, dark moody shadows, 35mm film grain, photorealistic
+seed: 11
+---
+> {me} sitting on his bed in a dark apartment at night, staring at his glowing phone, his face lit by the screen [in]
+At three twelve in the morning, I got a voicemail from my own phone number.
+> extreme close-up of a modern smartphone glowing in a man's hand in a dark bedroom, the screen light on his fingers [out]
+I was holding my phone when it came in. It never rang.
+
+> close-up of {me} holding a phone to his ear in total darkness, listening, eyes wide open [in]
+The message was forty seconds of slow breathing.
+> extreme close-up of a frightened man's wide eyes in the dark, lit by a faint blue glow [in, shake]
+Then my own voice whispered, "Don't look at the window tonight. No matter what it does."
+
+> a high-rise apartment bedroom at night with tall windows covered by thin curtains, city lights far below [out]
+I live on the eleventh floor. I told myself it was a scam.
+
+> thin curtains over a dark window at night, the shadow of a long pale hand pressed against the glass behind them [in, flicker]
+Then the tapping started. Soft, patient tapping on the glass behind my curtains.
+> {me} lying in bed with the blanket pulled up to his eyes, staring at the curtains, pale dawn light creeping in [left]
+It went on until sunrise. I never looked.
+
+> {me} lying awake in bed in the dark, a glowing phone on the pillow beside him [right]
+The next night, at three twelve, another voicemail. Same number. Same voice.
+> a man's face in deep darkness lit only from below by a phone screen, extreme shadows, terrified [in, flicker]
+"It knows you heard me. Don't let it see your face."
+
+> {me} sitting on a dark bathroom floor with his back against the door, knees pulled to his chest, terrified [in, flicker]
+I slept in the bathroom with my back against the door.
+> looking up at a dark bedroom ceiling at night, the huge black shadow of a crawling inhuman figure with long thin limbs spread across the ceiling [right, shake]
+Around four, I heard something drag itself across the ceiling above me.
+> a long dark apartment hallway at night seen from the floor, a strange shadow moving along the ceiling at the far end [in]
+Slowly. Room by room. Like it was searching.
+
+> close-up of a man's hands holding a modern smartphone with a glowing screen over a kitchen table, pale grey morning light [down]
+This morning, I checked my call history. There were two calls from my phone, to my phone.
+> {me} sitting at a kitchen table in grey morning light, staring at his phone in disbelief, pale and exhausted [in]
+Both at three twelve. Both dated tomorrow.
+
+> {me} standing alone in a dark bedroom facing a curtained window, seen from behind, night [in]
+It's three eleven now. The tapping has already started.
+> extreme close-up of {me} pressing a phone to his ear in the dark, sweat on his face, terrified [out]
+I just called my own number, and I'm trying to think of what to tell myself.
+
+> a terrifying tall pale faceless creature with long arms standing in a dark doorway, right behind a man talking on his phone, horror [in, flash]
+But someone else is breathing on the line.

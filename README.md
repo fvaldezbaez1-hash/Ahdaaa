@@ -12,6 +12,8 @@ phone. No root, no account, no subscription, nothing leaves your phone.
 >   Windows.
 > - [AA Macro](aa-macro/README.md), a self-learning macro app for the Roblox
 >   game Anime Adventures (Windows and Mac).
+> - [Story Page](story-page/README.md), ready-to-post AI-narrated horror story
+>   videos for TikTok, Shorts and Reels, plus the plan to grow the page.
 
 ---
 

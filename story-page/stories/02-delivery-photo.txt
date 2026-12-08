@@ -1,0 +1,46 @@
+title: The Delivery Photo
+hook: My food delivery photo showed me asleep. Inside my house.
+me: a woman in her late twenties with shoulder-length brown hair, wearing a cream sweater
+style: cinematic horror film still, dim teal and green tones, dark moody shadows, 35mm film grain, photorealistic
+seed: 22
+---
+> a paper takeout food bag left on an apartment doorstep at night, lit by a dim hallway light [in]
+Delivery apps send you a photo when your food arrives.
+> grainy night photo taken from behind a couch, {me} lying asleep on the couch with her eyes closed, dark living room [in]
+Last night, mine sent a photo of me, asleep on my couch.
+
+> a dark living room at night seen from a low corner behind a couch, someone asleep on it, eerie voyeur angle [left, flicker]
+It was taken from behind me. From inside my living room.
+
+> close-up of an apartment front door locked with a deadbolt and a door chain, dim hallway light [in]
+I checked the front door. Locked. Chain on. Every window shut.
+
+> {me} talking on the phone in a dim kitchen at night, worried, one hand on her forehead [right]
+I called support. The woman said the driver confirmed the drop-off at eleven forty-eight, and the photo came straight from his phone.
+> a delivery driver in a dark hoodie standing in a dim apartment stairwell at night, his face hidden in shadow [in]
+His name was Mark. Five stars. Two thousand deliveries.
+
+> a blurry grainy photo of a narrow dark apartment hallway, motion blur, found footage [in, flicker]
+His profile picture was a blurry photo of a hallway. It took me a second to recognize it.
+> {me} staring at her phone in shock in a dark kitchen, the screen light on her face [in, shake]
+It was my hallway.
+
+> {me} searching a dark bedroom with a flashlight, kneeling to look under the bed [left]
+I searched every room. Every closet. Under the bed. Nothing.
+> {me} sitting awake on her couch at night with every lamp in the apartment switched on, hugging her knees [out]
+I left every light on and didn't sleep.
+
+> {me} unpacking cardboard moving boxes in an empty new apartment, evening light [out]
+A week later, I moved across town. New apartment. New locks. I didn't tell anyone the address.
+
+> {me} sitting on her bed at night holding a glowing phone, warm lamp light, cozy bedroom [in]
+Tonight, I finally ordered food again. Twenty minutes later, my phone buzzed. Your order has been delivered.
+
+> a closed apartment front door seen from inside, dark and silent, a thin line of light underneath [right]
+There was no knock. Nobody came to the door. But there was a photo.
+
+> view through the slats of a closet door of {me} sitting on her bed looking down at her phone, dark bedroom, voyeur angle [in]
+It shows me, sitting on my bed, looking down at my phone. The way I am right now.
+
+> a dark bedroom closet door slightly open at night, a pale ghostly human face peering out from the darkness inside, horror movie [in, flash, seed=303]
+And it was taken from inside my closet.
