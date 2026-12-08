@@ -1,0 +1,30 @@
+title: Grandma's Porch Light
+hook: Grandma had one rule: never open the door when the porch light turns off by itself.
+tint: 1.0, 0.68, 0.32
+glow: 0.5, 0.16
+flicker: 0.9
+seed: 33
+---
+My grandmother had one rule in her house. If the porch light ever turns off by itself, you do not open the front door. No matter who asks.
+
+I thought it was a story to keep me in bed. Then, the summer I turned twelve, I stayed with her alone.
+
+Around midnight, I heard the porch light click off. Then a knock.
+
+"Sweetie, it's Grandma. I locked myself out. Please open the door."
+
+It was her voice, exactly. I walked down the hall. Her bedroom door was open. Her bed was empty.
+
+The knocking got louder. "Sweetie, please. It's so cold out here."
+
+I reached for the lock. Then I heard a whisper behind me, from the hall closet.
+
+"Don't. I'm in here. That's not me."
+
+I stood between them all night. The voice at the door begged and cried. The voice in the closet just kept whispering, "Don't. Don't. Don't."
+
+At sunrise, the porch light clicked back on. The knocking stopped. And when I opened the closet, Grandma stepped out and hugged me so hard it hurt.
+
+She's never been quite the same since. She doesn't remember the rule.
+
+And last night, she asked me to turn off the porch light.

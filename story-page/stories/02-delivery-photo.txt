@@ -1,0 +1,28 @@
+title: The Delivery Photo
+hook: My food delivery photo showed me asleep. Inside my house.
+tint: 0.55, 0.95, 0.88
+glow: 0.5, 0.82
+flicker: 0.25
+seed: 22
+---
+Delivery apps send you a photo when your food arrives. Last night, mine sent a photo of me, asleep on my couch.
+
+It was taken from behind me. From inside my living room.
+
+I checked the front door. Locked. Chain on. Every window shut.
+
+I called support. The woman said the driver confirmed the drop-off at eleven forty-eight, and the photo came straight from his phone. His name was Mark. Five stars. Two thousand deliveries.
+
+His profile picture was a blurry photo of a hallway. It took me a second to recognize it. It was my hallway.
+
+I searched every room. Every closet. Under the bed. Nothing. I left every light on and didn't sleep.
+
+A week later, I moved across town. New apartment. New locks. I didn't tell anyone the address.
+
+Tonight, I finally ordered food again. Twenty minutes later, my phone buzzed. Your order has been delivered.
+
+There was no knock. Nobody came to the door. But there was a photo.
+
+It shows me, sitting on my bed, looking down at my phone. The way I am right now.
+
+And it was taken from inside my closet.
