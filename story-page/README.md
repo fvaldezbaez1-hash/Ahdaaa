@@ -1,14 +1,16 @@
 # Story Page: short horror stories, narrated by AI
 
-A faceless story page: original short horror stories, narrated by an AI voice
-over a dark, moving background with big word-by-word captions. Each video is
+A faceless story page: original short horror stories told picture by picture.
+Every moment of the story gets its own AI-drawn cinematic scene, animated with
+slow camera moves, crossfades, flickering lights, camera shake and a flash on
+the scare. An AI voice narrates, with big word-by-word captions. Each video is
 vertical (1080×1920) and 80–90 seconds long, so the same file works on
 **TikTok, YouTube Shorts, Instagram Reels and Facebook Reels**.
 
 ## Who does what
 
-**Claude** writes the stories and makes the finished videos: voice, captions,
-background, sound and the hook banner. Nothing to edit.
+**Claude** writes the stories and makes the finished videos: the pictures,
+animation, voice, captions, sound and hook banner. Nothing to edit.
 
 **You** create the accounts and upload. That takes about 2 minutes per video,
 from your phone or your Mac.
@@ -49,7 +51,7 @@ Copy these into the description box when you upload.
    Instagram, and a Facebook Page. On Instagram and TikTok, switch to a
    **Creator / Business** account (Settings → Account) so you can see your stats.
 3. **Profile picture:** something simple and dark, like a phone at night or a
-   door. Ask Claude for one if you want.
+   door. Any picture in `images/` works, or ask Claude for one.
 4. **Bio:** "A new short horror story every night. 🌙 All stories are fiction."
 
 ## How to post each video
@@ -82,7 +84,7 @@ protects the account. "Fictional story" in the caption covers the rest.
 | 1 | Set up the accounts. Post the 3 ready videos, then 4 more (ask Claude for the next batch). |
 | 2 | 1 video a day. Note which stories get the most views and comments. |
 | 3 | Ask Claude for more stories like your top performers (same type of twist, same kind of setting). |
-| 4 | Keep posting daily. At day 30, review the numbers with Claude and decide what to change: voice, story length, colours or posting time. |
+| 4 | Keep posting daily. At day 30, review the numbers with Claude and decide what to change: voice, story length, picture style or posting time. |
 
 Expect slow numbers for the first 2–3 weeks. That's normal: the apps are
 still working out who to show your videos to.
@@ -105,13 +107,25 @@ ebook (Amazon KDP is free), a Patreon with early access, and sponsors.
 ## Making more videos (for Claude, or anyone technical)
 
 ```bash
-pip install kokoro-onnx soundfile numpy      # plus ffmpeg
-python3 make_video.py stories/04-new-story.txt   # → videos/04-new-story.mp4
+pip install kokoro-onnx soundfile numpy torch diffusers transformers accelerate   # plus ffmpeg
+python3 make_video.py stories/04-new-story.txt --pictures-only   # draw the scenes, check them in images/
+python3 make_video.py stories/04-new-story.txt                   # → videos/04-new-story.mp4
 ```
 
-Each story is a `.txt` file in `stories/`. See the top of `make_video.py` for
-the options (title, hook, voice, colour, light position, flicker). The voice is
-[Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (Apache-2.0, free for
-commercial use). It runs offline and its model downloads on first run. The
-background and sound are generated from scratch, so nothing in the video is
-copyrighted by anyone else. The stories are original.
+Each story is a `.txt` file in `stories/`. A line starting with `>` describes
+the picture shown while the lines under it are read, and tags such as
+`[in, flicker]`, `[left, shake]` or `[in, flash]` set the camera move and
+effects. `seed=N` in the tags redraws one scene that came out wrong. The full
+format is at the top of `make_video.py`.
+
+Aim for a new picture every 4–6 seconds: about 15–17 scenes for an
+80-second story. Pictures take about 30 s each on a 4-core CPU. They are saved in `images/<story>/` and reused, so changing the
+text or the camera moves only takes the 2–3 minute animation step.
+
+Everything runs locally, and the licenses allow commercial use:
+
+- **Pictures:** [Stable Diffusion XL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)
+  with [SDXL-Lightning](https://huggingface.co/ByteDance/SDXL-Lightning)
+  (CreativeML OpenRAIL++-M). About 7 GB, downloaded on first run.
+- **Voice:** [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (Apache-2.0).
+- **Sound** is generated from scratch, and the stories are original.

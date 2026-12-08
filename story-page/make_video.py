@@ -1,58 +1,92 @@
 #!/usr/bin/env python3
-"""Turn a story text file into a narrated vertical video for TikTok, Reels and Shorts.
+"""Turn a story text file into a narrated, illustrated vertical video for TikTok, Reels and Shorts.
 
     python3 make_video.py stories/01-voicemail.txt
 
-writes videos/01-voicemail.mp4 (1080x1920, 30 fps, H.264 + AAC, -14 LUFS).
+writes videos/01-voicemail.mp4 (1080x1920, 30 fps, H.264 + AAC) and keeps the
+pictures it made in images/01-voicemail/, so a second run only redraws the
+scenes whose description changed.
 
-Story file format (everything above the --- line is optional):
+Story file format:
 
     title: The Voicemail
     hook: I got a voicemail from my own phone number.
+    me: a man in his late twenties with short dark hair, wearing a grey hoodie
+    style: cinematic horror film still, cold blue moonlight, 35mm film grain
     voice: am_michael
     speed: 0.97
-    tint: 0.55, 0.72, 1.0
-    glow: 0.78, 0.22
-    flicker: 0.4
     seed: 11
     ---
-    The story. Blank lines separate paragraphs.
+    > {me} sitting on his bed at night, staring at his glowing phone [in]
+    At three twelve in the morning, I got a voicemail from my own phone number.
 
-title is a small label at the top, hook a big banner for the first seconds
-(also the cover frame), voice a Kokoro voice name, tint the background colour
-(r, g, b from 0 to 1), glow where the light source sits (x, y from 0 to 1),
-flicker how often the light flickers (0 to 1), seed changes the fog and sound.
+    > close-up of a phone pressed to an ear in total darkness [in, shake]
+    The message was forty seconds of slow breathing.
 
-Needs: ffmpeg, and `pip install kokoro-onnx soundfile numpy`.
-The Kokoro voice model (~350 MB, Apache-2.0, free for commercial use) is
-downloaded to ~/.cache/story-page on first run.
+Every line starting with > is a scene: a description of the picture shown
+while the lines below it are read. Blank lines separate paragraphs (a longer
+pause). {name} in a scene is replaced by the header line of that name, which
+keeps a character looking the same from picture to picture. style is added to
+every picture. hook is a big banner on the first frame (the cover image).
+
+Tags in [ ] after a scene: in, out, left, right, up, down (camera move; by
+default it varies), flicker (the light flickers), shake (camera jolt at the
+start), flash (hard cut with a white flash and a low hit sound, for the scare),
+seed=N (try a different picture for that scene).
+
+Needs ffmpeg and: pip install kokoro-onnx soundfile numpy torch diffusers transformers accelerate
+On first run it downloads the Kokoro voice (~350 MB, Apache-2.0) and the
+Stable Diffusion XL + SDXL-Lightning picture models (~7 GB, CreativeML
+OpenRAIL++-M: commercial use allowed). Both run on the CPU.
 """
 import argparse
+import bisect
+import hashlib
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+from PIL import Image, ImageFilter
 
 W, H = 1080, 1920          # output size
-BW, BH = 540, 960          # background render size (ffmpeg upscales it)
 FPS = 30
 SR = 24000                 # Kokoro sample rate
+IMG_W, IMG_H = 768, 1344   # SDXL picture size (9:16-ish bucket)
 
-MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
-MODEL_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+VOICE_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+VOICE_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+SDXL_REPO = "stabilityai/stable-diffusion-xl-base-1.0"
+SDXL_FILES = ["model_index.json", "scheduler/*", "tokenizer/*", "tokenizer_2/*", "unet/config.json",
+              "text_encoder/config.json", "text_encoder/model.fp16.safetensors",
+              "text_encoder_2/config.json", "text_encoder_2/model.fp16.safetensors",
+              "vae/config.json", "vae/diffusion_pytorch_model.fp16.safetensors"]
+LIGHTNING_REPO, LIGHTNING_FILE = "ByteDance/SDXL-Lightning", "sdxl_lightning_4step_unet.safetensors"
+DEFAULT_STYLE = "cinematic horror film still, dark moody lighting, dramatic shadows, 35mm film grain, photorealistic"
 
-CAPTION_Y = 990            # caption centre line, clear of the app buttons
+CAPTION_Y = 1150           # caption centre line, clear of the app buttons
 CAPTION_LEAD = 0.2         # show each word this much before it is heard
 ACCENT = "&H00D4FF&"       # active word colour (#FFD400) in ASS BGR order
+FADE = 0.45                # crossfade between pictures, seconds
+CUT_EARLY = 0.15           # change picture this long before the scene's first word
+ZOOM_MIN, ZOOM_MAX = 1.03, 1.16
+MOVES = ("in", "out", "left", "right", "up", "down")
+DEFAULT_MOVES = ("in", "left", "out", "right", "in", "down")
 
 
 # --------------------------------------------------------------------------- input
+
+def split_sentences(para):
+    parts = re.split(r'(?:(?<=[.!?])|(?<=[.!?]["”]))\s+', para)
+    return [p for p in parts if p.strip()]
+
 
 def parse_story(path):
     raw = Path(path).read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -64,23 +98,45 @@ def parse_story(path):
         if ":" in line and not line.lstrip().startswith("#"):
             k, v = line.split(":", 1)
             meta[k.strip().lower()] = v.strip()
-    paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", body) if p.strip()]
-    if not paras:
+
+    scenes, sentences, buf = [], [], []
+
+    def flush(para_end):
+        text = re.sub(r"\s+", " ", " ".join(buf)).strip()
+        buf.clear()
+        if text:
+            if not scenes:
+                sys.exit(f"{path}: start the story with a scene line (> what the picture shows)")
+            for s in split_sentences(text):
+                sentences.append({"text": s, "scene": len(scenes) - 1, "para_end": False})
+        if para_end and sentences:
+            sentences[-1]["para_end"] = True
+
+    for line in body.splitlines():
+        s = line.strip()
+        if not s:
+            flush(True)
+        elif s.startswith(">"):
+            flush(False)
+            m = re.match(r"^>\s*(.*?)\s*(?:\[([^\]]*)\])?$", s)
+            tags = [t.strip().lower() for t in (m.group(2) or "").split(",") if t.strip()]
+            scenes.append({"prompt": m.group(1), "tags": tags})
+        elif not s.startswith("#"):
+            buf.append(s)
+    flush(True)
+
+    if not sentences:
         sys.exit(f"{path}: no story text found")
-    return meta, paras
-
-
-def floats(s, n, default):
-    try:
-        v = [float(x) for x in s.split(",")]
-        return v if len(v) == n else default
-    except (AttributeError, ValueError):
-        return default
-
-
-def split_sentences(para):
-    parts = re.split(r'(?:(?<=[.!?])|(?<=[.!?]["”]))\s+', para)
-    return [p for p in parts if p.strip()]
+    used = {s["scene"] for s in sentences}
+    for i in range(len(scenes)):
+        if i not in used:
+            sys.exit(f"{path}: scene {i + 1} ({scenes[i]['prompt'][:40]}...) has no text under it")
+    for i, sc in enumerate(scenes):
+        moves = [t for t in sc["tags"] if t in MOVES]
+        sc["move"] = moves[0] if moves else DEFAULT_MOVES[i % len(DEFAULT_MOVES)]
+        seeds = [t for t in sc["tags"] if t.startswith("seed=")]
+        sc["seed"] = int(seeds[0][5:]) if seeds else None
+    return meta, scenes, sentences
 
 
 def tts_text(s):
@@ -89,17 +145,17 @@ def tts_text(s):
 
 # --------------------------------------------------------------------------- voice
 
-def ensure_models():
+def voice_models():
     d = Path(os.environ.get("STORY_MODELS", Path.home() / ".cache" / "story-page"))
     d.mkdir(parents=True, exist_ok=True)
-    for f in MODEL_FILES:
+    for f in VOICE_FILES:
         p = d / f
         if not p.exists():
             print(f"Downloading voice model {f} (one time only)...", flush=True)
             tmp = p.with_name(p.name + ".part")
-            subprocess.run(["curl", "-fL", "--retry", "3", "-o", str(tmp), MODEL_URL + f], check=True)
+            subprocess.run(["curl", "-fL", "--retry", "3", "-o", str(tmp), VOICE_URL + f], check=True)
             tmp.rename(p)
-    return d / MODEL_FILES[0], d / MODEL_FILES[1]
+    return d / VOICE_FILES[0], d / VOICE_FILES[1]
 
 
 def trim(a, thr=0.004):
@@ -194,38 +250,103 @@ def time_words(words, a):
     return out
 
 
-def narrate(paras, voice, speed, lead):
+def narrate(sentences, voice, speed, lead):
+    """Speak every sentence; record when each word and each sentence starts."""
     from kokoro_onnx import Kokoro
 
-    model, voices = ensure_models()
+    model, voices = voice_models()
     kokoro = Kokoro(str(model), str(voices))
     lang = "en-gb" if voice.startswith("b") else "en-us"
     parts, words, t = [np.zeros(int(lead * SR), np.float32)], [], lead
-    sentence_ends = []
-    for pi, para in enumerate(paras):
-        sents = split_sentences(para)
-        for si, s in enumerate(sents):
-            text = tts_text(s)
-            a, sr = kokoro.create(text, voice=voice, speed=speed, lang=lang)
-            assert sr == SR, sr
-            a = trim(np.asarray(a, np.float32))
-            for w, s0, s1 in time_words(text.split(), a):
-                words.append({"raw": w, "s": max(0.0, t + s0 - CAPTION_LEAD),
-                              "e": max(0.0, t + s1 - CAPTION_LEAD), "end": False})
-            words[-1]["end"] = True
-            parts.append(a)
-            t += len(a) / SR
-            sentence_ends.append(t)
-            last = pi == len(paras) - 1 and si == len(sents) - 1
-            if not last:
-                pause = 0.6 if si == len(sents) - 1 else 0.3
-                parts.append(np.zeros(int(pause * SR), np.float32))
-                t += pause
-        print(f"  narrated paragraph {pi + 1}/{len(paras)}", flush=True)
-    return np.concatenate(parts), words, sentence_ends
+    for k, sent in enumerate(sentences):
+        text = tts_text(sent["text"])
+        a, sr = kokoro.create(text, voice=voice, speed=speed, lang=lang)
+        assert sr == SR, sr
+        a = trim(np.asarray(a, np.float32))
+        sent["start"] = t
+        for w, s0, s1 in time_words(text.split(), a):
+            words.append({"raw": w, "s": max(0.0, t + s0 - CAPTION_LEAD),
+                          "e": max(0.0, t + s1 - CAPTION_LEAD), "end": False})
+        words[-1]["end"] = True
+        parts.append(a)
+        t += len(a) / SR
+        sent["end"] = t
+        if k + 1 < len(sentences):
+            pause = 0.6 if sent["para_end"] else 0.3
+            parts.append(np.zeros(int(pause * SR), np.float32))
+            t += pause
+        if k % 5 == 4:
+            print(f"  narrated {k + 1}/{len(sentences)} sentences", flush=True)
+    return np.concatenate(parts), words
 
 
-# --------------------------------------------------------------------------- sound bed
+# --------------------------------------------------------------------------- pictures
+
+def scene_prompt(meta, scene):
+    p = re.sub(r"\{(\w+)\}", lambda m: meta.get(m.group(1).lower(), m.group(1)), scene["prompt"])
+    return f"{p}, {meta.get('style', DEFAULT_STYLE)}"
+
+
+def load_picture_model():
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    import torch
+    from diffusers import EulerDiscreteScheduler, StableDiffusionXLPipeline, UNet2DConditionModel
+    from huggingface_hub import hf_hub_download, snapshot_download
+    from safetensors.torch import load_file
+
+    try:
+        base = snapshot_download(SDXL_REPO, allow_patterns=SDXL_FILES, local_files_only=True)
+        unet_file = hf_hub_download(LIGHTNING_REPO, LIGHTNING_FILE, local_files_only=True)
+    except Exception:
+        print("Downloading the picture model (~7 GB, one time only)...", flush=True)
+        base = snapshot_download(SDXL_REPO, allow_patterns=SDXL_FILES)
+        unet_file = hf_hub_download(LIGHTNING_REPO, LIGHTNING_FILE)
+    unet = UNet2DConditionModel.from_config(UNet2DConditionModel.load_config(base, subfolder="unet"))
+    unet.load_state_dict(load_file(unet_file))
+    unet.to(torch.bfloat16)
+    pipe = StableDiffusionXLPipeline.from_pretrained(base, unet=unet, variant="fp16", torch_dtype=torch.bfloat16)
+    pipe.scheduler = EulerDiscreteScheduler.from_config(pipe.scheduler.config, timestep_spacing="trailing")
+    pipe.set_progress_bar_config(disable=True)
+    return pipe
+
+
+def make_pictures(meta, scenes, folder, base_seed):
+    """Draw one picture per scene, reusing pictures whose description hasn't changed."""
+    folder.mkdir(parents=True, exist_ok=True)
+    todo = []
+    for i, sc in enumerate(scenes):
+        prompt = scene_prompt(meta, sc)
+        # The seed comes from the description, not the scene's position, so adding or
+        # removing a scene doesn't redraw the pictures around it.
+        seed = sc["seed"] if sc["seed"] is not None else (
+            base_seed * 1000 + int(hashlib.sha1(prompt.encode()).hexdigest()[:6], 16) % 1000)
+        key = hashlib.sha1(f"{prompt}|{seed}|{IMG_W}x{IMG_H}".encode()).hexdigest()[:8]
+        sc["image"] = folder / f"{i + 1:02d}-{key}.jpg"
+        moved = [f for f in folder.glob(f"*-{key}.jpg") if f != sc["image"]]
+        if moved and not sc["image"].exists():
+            shutil.copyfile(moved[0], sc["image"])
+        if not sc["image"].exists():
+            todo.append((sc, prompt, seed))
+    keep = {sc["image"] for sc in scenes}
+    for f in folder.glob("*.jpg"):
+        if f not in keep:
+            f.unlink()
+    if not todo:
+        return
+    import torch
+
+    print(f"Drawing {len(todo)} pictures (about 30 s each)...", flush=True)
+    pipe = load_picture_model()
+    for n, (sc, prompt, seed) in enumerate(todo):
+        with torch.inference_mode():
+            img = pipe(prompt, num_inference_steps=4, guidance_scale=0, width=IMG_W, height=IMG_H,
+                       generator=torch.Generator().manual_seed(seed)).images[0]
+        img.save(sc["image"], quality=93)
+        print(f"  picture {n + 1}/{len(todo)}: {sc['image'].name}", flush=True)
+    del pipe
+
+
+# --------------------------------------------------------------------------- sound
 
 def band_noise(n, rng, lo, hi):
     f = np.fft.rfftfreq(n, 1 / SR)
@@ -251,20 +372,19 @@ def sound_bed(n, seed):
     return bed / (np.std(bed) + 1e-9)
 
 
-def hit(n_total, seed):
-    """Low cinematic hit for the opening frame."""
+def hit_sound(seed):
+    """Low cinematic hit, used on the first frame and on flash scenes."""
     rng = np.random.default_rng(seed + 1)
-    n = min(n_total, int(3 * SR))
+    n = int(3 * SR)
     t = np.arange(n) / SR
     f = 45 + 110 * np.exp(-t * 4)
     body = np.tanh(2.5 * np.sin(2 * np.pi * np.cumsum(f) / SR)) * np.exp(-t * 1.6) * (1 - np.exp(-t * 300))
     crack = band_noise(n, rng, 150, 2500) * np.exp(-t * 9) * 0.35
-    out = np.zeros(n_total, np.float32)
-    out[:n] = body + crack
-    return out
+    h = body + crack
+    return (h / (np.max(np.abs(h)) + 1e-9)).astype(np.float32)
 
 
-def mix_audio(voice, total, seed):
+def mix_audio(voice, total, seed, hits):
     n = int(total * SR)
     v = np.zeros(n, np.float32)
     v[: len(voice)] = voice[:n]
@@ -275,8 +395,13 @@ def mix_audio(voice, total, seed):
     k_in, k_out = int(1.5 * SR), int(2.0 * SR)
     fade[:k_in] = np.linspace(0, 1, k_in)
     fade[-k_out:] = np.linspace(1, 0, k_out)
-    h = hit(n, seed)
-    mix = v + bed * fade + h * (np.max(np.abs(v)) * 0.55 / (np.max(np.abs(h)) + 1e-9))
+    mix = v + bed * fade
+    h, peak = hit_sound(seed), float(np.max(np.abs(v)))
+    for t0 in hits:
+        i = int(t0 * SR)
+        k = min(len(h), n - i)
+        if k > 0:
+            mix[i: i + k] += h[:k] * peak * 0.55
     return (mix / (np.max(np.abs(mix)) + 1e-9) * 0.9).astype(np.float32)
 
 
@@ -319,10 +444,9 @@ def build_ass(meta, words, hook_end, narration_end, total):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        "Style: Cap,Inter Black,90,&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,1,0,1,7,4,5,120,120,0,1",
+        "Style: Cap,Inter Black,90,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,1,0,1,8,5,5,120,120,0,1",
         "Style: Hook,Inter ExtraBold,66,&H00FFFFFF,&H00FFFFFF,&H100E0E78,&H100E0E78,0,0,0,0,100,100,0,0,3,22,0,8,120,120,0,1",
-        "Style: Title,Inter SemiBold,40,&H40FFFFFF,&H40FFFFFF,&H80000000,&H00000000,0,0,0,0,100,100,6,0,1,2,0,8,120,120,0,1",
-        "Style: End,Inter ExtraBold,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,5,3,5,140,140,0,1",
+        "Style: End,Inter ExtraBold,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,5,3,5,140,140,0,1",
         "", "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
@@ -334,10 +458,6 @@ def build_ass(meta, words, hook_end, narration_end, total):
     hook = meta.get("hook")
     if hook:  # visible from frame 0 so it doubles as the cover image
         ev(0, hook_end, "Hook", r"{\an8\pos(540,300)\fad(0,350)}" + ass_escape(hook), 2)
-    title = meta.get("title")
-    if title:
-        ev(hook_end + 0.2 if hook else 0, narration_end, "Title",
-           r"{\an8\pos(540,250)\fad(500,300)}" + ass_escape(title.upper()), 1)
 
     groups = caption_groups(words)
     for gi, g in enumerate(groups):
@@ -358,83 +478,83 @@ def build_ass(meta, words, hook_end, narration_end, total):
     return "\n".join(lines) + "\n"
 
 
-# --------------------------------------------------------------------------- picture
+# --------------------------------------------------------------------------- animation
 
-def periodic_noise(size, beta, rng):
-    fy = np.fft.fftfreq(size)[:, None]
-    fx = np.fft.fftfreq(size)[None, :]
-    f = np.sqrt(fx ** 2 + fy ** 2)
-    f[0, 0] = 1
-    spec = np.fft.fft2(rng.standard_normal((size, size))) / f ** beta
-    spec[0, 0] = 0
-    x = np.real(np.fft.ifft2(spec))
-    x = (x - x.min()) / (x.max() - x.min())
-    return np.tile(x.astype(np.float32), (2, 2))  # tiled so any window can be sliced
-
-
-def sample(tex, size, ox, oy):
-    ix, iy = math.floor(ox), math.floor(oy)
-    fx, fy = ox - ix, oy - iy
-    ix, iy = ix % size, iy % size
-    a = tex[iy: iy + BH + 1, ix: ix + BW + 1]
-    return ((a[:-1, :-1] * (1 - fx) + a[:-1, 1:] * fx) * (1 - fy)
-            + (a[1:, :-1] * (1 - fx) + a[1:, 1:] * fx) * fy)
-
-
-def flicker_curve(n_frames, rate, rng):
-    curve = np.ones(n_frames, np.float32)
-    if rate <= 0:
-        return curve
-    events = [int(0.6 * FPS)] + list(rng.integers(int(2 * FPS), max(int(2 * FPS) + 1, n_frames - FPS),
-                                                   size=int(rate * n_frames / FPS / 7)))
-    for e in events:
-        length = int(rng.integers(4, 12))
-        curve[e: e + length] = rng.uniform(0.3, 0.85, size=len(curve[e: e + length]))
-    return curve
-
-
-def frames(meta, n_frames, seed):
+def plan_lighting(scenes, bounds, n_frames, narration_end, seed):
+    """Brightness of every frame: flicker on flicker scenes, fade down for the end card."""
     rng = np.random.default_rng(seed)
-    tint = np.array(floats(meta.get("tint"), 3, [0.6, 0.75, 1.0]), np.float32)
-    gx, gy = floats(meta.get("glow"), 2, [0.5, 0.2])
-    size = 1024
-    t1 = periodic_noise(size, 1.9, rng)
-    t2 = periodic_noise(size, 1.5, rng)
-    yy, xx = np.mgrid[0:BH, 0:BW].astype(np.float32)
-    nx, ny = xx / BW, yy / BH
-    dist = np.sqrt(((nx - gx) * BW / BH) ** 2 + (ny - gy) ** 2)
-    glow = np.exp(-(dist / 0.34) ** 2)
-    base = 0.045 + 0.035 * ny
-    flick = flicker_curve(n_frames, float(meta.get("flicker", 0.4)), rng)
+    light = np.ones(n_frames, np.float32)
+    for i, sc in enumerate(scenes):
+        if "flicker" not in sc["tags"]:
+            continue
+        t0, t1 = bounds[i], bounds[i + 1]
+        events = [t0 + 0.25] + list(rng.uniform(t0 + 1.2, max(t0 + 1.3, t1 - 0.6), size=int((t1 - t0) / 2.8)))
+        for e in events:
+            f0 = int(e * FPS)
+            for k in range(int(rng.integers(3, 9))):
+                if 0 <= f0 + k < n_frames:
+                    light[f0 + k] = rng.choice([rng.uniform(0.15, 0.45), rng.uniform(0.6, 0.9)])
+    t = np.arange(n_frames) / FPS
+    light *= 1 - 0.68 * np.clip((t - narration_end - 0.25) / 0.6, 0, 1)
+    return light
 
-    n_p = 70
-    p_xy = rng.random((n_p, 2)).astype(np.float32)
-    p_v = (rng.random((n_p, 2)).astype(np.float32) - [0.5, 0.8]) * [0.0006, 0.0009]
-    p_b = rng.uniform(0.15, 0.5, n_p).astype(np.float32)
-    p_ph = rng.random(n_p) * 6.28
 
-    grain = [rng.normal(0, 0.0045, (BH, BW)).astype(np.float32) for _ in range(6)]
+_P = {}   # render state for worker processes
 
-    for f in range(n_frames):
-        t = f / FPS
-        fog = 0.6 * sample(t1, size, 0.45 * f, 0.15 * f) + 0.4 * sample(t2, size, 300 - 0.3 * f, 500 + 0.08 * f)
-        fog = np.clip((fog - 0.36) * 2.2, 0, 1)
-        fog = fog * fog * (3 - 2 * fog)
-        breath = 0.85 + 0.15 * math.sin(2 * math.pi * t / 7)
-        lum = base + (glow * 0.3 * breath + fog * (0.09 + 0.3 * glow)) * flick[f]
 
-        pos = p_xy + p_v * f
-        pos[:, 0] += 0.004 * np.sin(t * 0.7 + p_ph)
-        pos %= 1.0
-        px = (pos[:, 0] * (BW - 2)).astype(int)
-        py = (pos[:, 1] * (BH - 2)).astype(int)
-        b = p_b * (0.35 + glow[py, px]) * flick[f] * (0.6 + 0.4 * np.sin(t * 2 + p_ph))
-        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
-            np.add.at(lum, (py + dy, px + dx), b * (1.0 if dx == dy == 0 else 0.45))
+def _init_worker(plan):
+    _P.update(plan)
+    pics = []
+    for path in plan["images"]:
+        im = Image.open(path).convert("RGB")
+        s = max(W / im.width, H / im.height) * ZOOM_MAX
+        im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
+        pics.append(im.filter(ImageFilter.UnsharpMask(radius=2, percent=55, threshold=2)))
+    _P["pics"] = pics
+    _P["white"] = Image.new("RGB", (W, H), (255, 255, 255))
 
-        lum += grain[f % len(grain)]
-        rgb = lum[..., None] * tint
-        yield (np.clip(rgb, 0, 1) * 255).astype(np.uint8).tobytes()
+
+def _view(i, t):
+    """Scene i's picture at time t: slow zoom or pan, a little handheld drift, and a jolt on shake scenes."""
+    im, sc, b = _P["pics"][i], _P["scenes"][i], _P["bounds"]
+    t0, t1 = b[i] - FADE / 2, b[i + 1] + FADE / 2
+    p = min(1.0, max(0.0, (t - t0) / max(0.1, t1 - t0)))
+    e = 0.7 * p + 0.3 * p * p * (3 - 2 * p)
+    move = sc["move"]
+    z = {"in": ZOOM_MIN + (ZOOM_MAX - ZOOM_MIN) * e,
+         "out": ZOOM_MAX - (ZOOM_MAX - ZOOM_MIN) * e}.get(move, ZOOM_MAX)
+    bw, bh = W * ZOOM_MAX / z, H * ZOOM_MAX / z
+    rx, ry = im.width - bw, im.height - bh
+    fx, fy = {"left": (0.92 - 0.84 * e, 0.5), "right": (0.08 + 0.84 * e, 0.5),
+              "up": (0.5, 0.92 - 0.84 * e), "down": (0.5, 0.08 + 0.84 * e)}.get(move, (0.5, 0.5))
+    jx = 3.0 * math.sin(t * 0.83 + i * 1.7) + 2.0 * math.sin(t * 1.9 + i)
+    jy = 3.0 * math.sin(t * 0.71 + i * 2.3) + 2.0 * math.sin(t * 1.6 + 2 * i)
+    if "shake" in sc["tags"] and 0 <= t - b[i] < 1.1:
+        amp = 22 * (1 - (t - b[i]) / 1.1) ** 2
+        jx += amp * math.sin(t * 71 + i)
+        jy += amp * math.sin(t * 59 + 3 * i)
+    x0 = min(max(rx * fx + jx, 0), rx)
+    y0 = min(max(ry * fy + jy, 0), ry)
+    return im.transform((W, H), Image.Transform.EXTENT, (x0, y0, x0 + bw, y0 + bh), Image.BICUBIC)
+
+
+def _frame(f):
+    t = f / FPS
+    b, scenes = _P["bounds"], _P["scenes"]
+    n = len(scenes)
+    i = min(max(bisect.bisect_right(b, t) - 1, 0), n - 1)
+    img = _view(i, t)
+    flash_in = "flash" in scenes[i]["tags"]
+    if i > 0 and t < b[i] + FADE / 2 and not flash_in:
+        img = Image.blend(_view(i - 1, t), img, 0.5 + (t - b[i]) / FADE)
+    elif i + 1 < n and t >= b[i + 1] - FADE / 2 and "flash" not in scenes[i + 1]["tags"]:
+        img = Image.blend(img, _view(i + 1, t), (t - (b[i + 1] - FADE / 2)) / FADE)
+    if flash_in and i > 0 and t - b[i] < 0.35:
+        img = Image.blend(img, _P["white"], 0.85 * (1 - (t - b[i]) / 0.35))
+    m = round(float(_P["light"][f]), 2)
+    if m != 1.0:
+        img = img.point([min(255, int(v * m)) for v in range(256)] * 3)
+    return img.tobytes()
 
 
 # --------------------------------------------------------------------------- main
@@ -443,53 +563,65 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("story", help="story .txt file")
     ap.add_argument("-o", "--out", help="output .mp4 (default: videos/<story name>.mp4)")
-    ap.add_argument("--limit", type=float, help="only render the first N seconds (for testing)")
     ap.add_argument("--voice", help="override the Kokoro voice, e.g. am_michael, am_onyx, bm_george, af_heart")
+    ap.add_argument("--pictures-only", action="store_true", help="only draw the pictures, to check them")
+    ap.add_argument("--limit", type=float, help="only render the first N seconds (for testing)")
     args = ap.parse_args()
 
-    meta, paras = parse_story(args.story)
+    meta, scenes, sentences = parse_story(args.story)
     here = Path(__file__).resolve().parent
-    out = Path(args.out) if args.out else here / "videos" / (Path(args.story).stem + ".mp4")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    voice = args.voice or meta.get("voice", "am_michael")
-    speed = float(meta.get("speed", 0.97))
+    name = Path(args.story).stem
+    out = Path(args.out) if args.out else here / "videos" / (name + ".mp4")
     seed = int(meta.get("seed", 7))
 
-    print(f"Narrating {args.story} with voice {voice}...", flush=True)
-    lead = 0.7
-    voice_audio, words, sentence_ends = narrate(paras, voice, speed, lead)
+    make_pictures(meta, scenes, here / "images" / name, seed)
+    if args.pictures_only:
+        print(f"Pictures are in {here / 'images' / name}")
+        return
+
+    voice = args.voice or meta.get("voice", "am_michael")
+    print(f"Narrating {len(sentences)} sentences with voice {voice}...", flush=True)
+    voice_audio, words = narrate(sentences, voice, float(meta.get("speed", 0.97)), lead=0.7)
     narration_end = len(voice_audio) / SR
     total = narration_end + 2.8
-    hook_end = min(5.0, max(3.5, sentence_ends[0] + 0.2))
+    hook_end = min(5.0, max(3.5, sentences[0]["end"] + 0.2))
 
+    starts = [min(s["start"] for s in sentences if s["scene"] == i) for i in range(len(scenes))]
+    bounds = [0.0] + [max(0.0, s - CUT_EARLY) for s in starts[1:]] + [total + 1]
+    hits = [0.0] + [bounds[i] for i, sc in enumerate(scenes) if i > 0 and "flash" in sc["tags"]]
+
+    n_frames = math.ceil((min(total, args.limit) if args.limit else total) * FPS)
+    plan = {"images": [str(sc["image"]) for sc in scenes], "bounds": bounds,
+            "scenes": [{"move": sc["move"], "tags": sc["tags"]} for sc in scenes],
+            "light": plan_lighting(scenes, bounds, n_frames, narration_end, seed)}
+
+    out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "mix.wav"
         ass = Path(tmp) / "captions.ass"
-        sf.write(wav, mix_audio(voice_audio, total, seed), SR)
+        sf.write(wav, mix_audio(voice_audio, total, seed, hits), SR)
         ass.write_text(build_ass(meta, words, hook_end, narration_end, total), encoding="utf-8")
-
-        n_frames = math.ceil((min(total, args.limit) if args.limit else total) * FPS)
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{BW}x{BH}", "-r", str(FPS), "-i", "-",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
             "-i", str(wav),
             "-filter_complex",
-            f"[0:v]scale={W}:{H}:flags=bicubic,vignette=angle=0.6,"
-            f"ass=filename={ass}[v];"
+            f"[0:v]vignette=angle=0.55,ass=filename={ass}[v];"
             "[1:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]",
             "-map", "[v]", "-map", "[a]",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-maxrate", "7M", "-bufsize", "14M",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-maxrate", "8M", "-bufsize", "16M",
             "-pix_fmt", "yuv420p", "-profile:v", "high",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", str(out),
         ]
-        print(f"Rendering {n_frames} frames ({total:.1f} s)...", flush=True)
+        print(f"Animating {len(scenes)} scenes, {n_frames} frames ({n_frames / FPS:.1f} s)...", flush=True)
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
         step = max(1, n_frames // 10)
         try:
-            for i, frame in enumerate(frames(meta, n_frames, seed)):
-                proc.stdin.write(frame)
-                if i % step == 0:
-                    print(f"  {100 * i // n_frames}%", flush=True)
+            with Pool(3, initializer=_init_worker, initargs=(plan,)) as pool:
+                for k, frame in enumerate(pool.imap(_frame, range(n_frames), chunksize=6)):
+                    proc.stdin.write(frame)
+                    if k % step == 0:
+                        print(f"  {100 * k // n_frames}%", flush=True)
         finally:
             proc.stdin.close()
         if proc.wait() != 0:

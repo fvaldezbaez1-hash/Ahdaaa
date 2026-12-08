@@ -1,30 +1,52 @@
 title: Grandma's Porch Light
 hook: Grandma had one rule: never open the door when the porch light turns off by itself.
-tint: 1.0, 0.68, 0.32
-glow: 0.5, 0.16
-flicker: 0.9
+boy: a twelve-year-old boy with messy brown hair in pajamas
+gran: an elderly woman with silver hair in a bun and a green knitted cardigan
+style: cinematic horror film still, warm amber lamplight and deep shadows, 35mm film grain, photorealistic
 seed: 33
 ---
-My grandmother had one rule in her house. If the porch light ever turns off by itself, you do not open the front door. No matter who asks.
+> an old wooden farmhouse at night, a single yellow porch light glowing over the front door, dark fields around it [in]
+My grandmother had one rule in her house.
+> close-up of an old porch light fixture glowing yellow at night beside a wooden front door, moths circling it [out]
+If the porch light ever turns off by itself, you do not open the front door. No matter who asks.
 
+> {gran} smiling warmly at {boy} across an old kitchen table, cozy lamplight, summer evening [right]
 I thought it was a story to keep me in bed. Then, the summer I turned twelve, I stayed with her alone.
 
+> a pitch dark farmhouse front porch at midnight with every light off, a shadowy human silhouette standing at the front door in faint moonlight [in, flicker]
 Around midnight, I heard the porch light click off. Then a knock.
 
+> an old wooden front door seen from a dark hallway inside the house, faint moonlight under the door [in]
 "Sweetie, it's Grandma. I locked myself out. Please open the door."
 
-It was her voice, exactly. I walked down the hall. Her bedroom door was open. Her bed was empty.
+> {boy} walking down a dark wooden hallway at night, scared, seen from behind [up]
+It was her voice, exactly. I walked down the hall.
+> an empty bed in an old bedroom with floral wallpaper, sheets thrown back, moonlight through lace curtains [left]
+Her bedroom door was open. Her bed was empty.
 
+> an old wooden front door at night seen from inside, rattling in its frame, dark hallway [in, shake]
 The knocking got louder. "Sweetie, please. It's so cold out here."
 
-I reached for the lock. Then I heard a whisper behind me, from the hall closet.
+> close-up of a child's hand reaching for an old brass door lock in the dark [in]
+I reached for the lock.
+> a hallway closet with its wooden door cracked open a few inches, pitch black darkness inside, creepy old house at night [in, flicker]
+Then I heard a whisper behind me, from the hall closet.
 
+> a pale wrinkled hand resting on the inside edge of a dark closet door, barely visible in the darkness [in]
 "Don't. I'm in here. That's not me."
 
-I stood between them all night. The voice at the door begged and cried. The voice in the closet just kept whispering, "Don't. Don't. Don't."
+> {boy} standing frozen in a dark hallway between the front door and a closet door, terrified [out]
+I stood between them all night.
+> a dark old hallway at night, a front door at one end and a closet door at the other, a thin line of light under the front door [right, flicker]
+The voice at the door begged and cried. The voice in the closet just kept whispering, "Don't. Don't. Don't."
 
-At sunrise, the porch light clicked back on. The knocking stopped. And when I opened the closet, Grandma stepped out and hugged me so hard it hurt.
+> an old farmhouse porch at dawn, the porch light glowing again, misty pale morning [out]
+At sunrise, the porch light clicked back on. The knocking stopped.
+> {gran} and {boy} embracing tightly, the boy's face buried in her shoulder, dim hallway at dawn [in]
+And when I opened the closet, Grandma stepped out and hugged me so hard it hurt.
 
+> {gran} sitting in a rocking chair in a dim room, staring blankly ahead, half her face in shadow [left]
 She's never been quite the same since. She doesn't remember the rule.
 
+> black silhouette of an old woman with her hair in a bun standing in a dark doorway at night, backlit, her face completely in shadow, two faint glinting eyes, horror [in, flash, seed=303]
 And last night, she asked me to turn off the porch light.
